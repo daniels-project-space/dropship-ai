@@ -43,6 +43,11 @@ const DEFAULT_HOOKS = [
 export const contentFactory = task({
   id: "content-factory",
   maxDuration: 600,
+  // Billed fal.ai (image + image-to-video) + ElevenLabs TTS calls happen per variant inside the
+  // loop below. Each variant already try/catches internally, but a throw outside that loop would
+  // hit the project default (maxAttempts: 3 in trigger.config.ts) and re-run + re-bill every
+  // variant already completed. Bound to a single attempt — no free retries on billed generation.
+  retry: { maxAttempts: 1 },
   run: async (brief: Brief) => {
     const convex = convexClient();
     const siteId = brief.siteId as Id<"sites">;
