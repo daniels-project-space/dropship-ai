@@ -21,6 +21,21 @@ export async function getAccessToken(): Promise<string> {
   return token;
 }
 
+type CjEnvelope<T> = {
+  code?: number;
+  result?: boolean;
+  message?: string;
+  data?: T;
+};
+
+/** Shared CJ envelope: `{code, result, message, data}`. */
+function parseCjEnvelope<T>(json: CjEnvelope<T>, path: string, status: number): T {
+  if (status < 200 || status >= 300 || json.code !== 200 || json.result === false) {
+    throw new Error(`cj ${path} failed: HTTP ${status} ${json.message ?? ""}`);
+  }
+  return json.data as T;
+}
+
 async function cjFetch<T>(path: string, body: unknown, token?: string): Promise<T> {
   const accessToken = token ?? (await getAccessToken());
   const res = await fetch(`${CJ_BASE}${path}`, {
@@ -32,11 +47,32 @@ async function cjFetch<T>(path: string, body: unknown, token?: string): Promise<
     body: JSON.stringify(body),
     cache: "no-store",
   });
-  const json = (await res.json()) as { code?: number; result?: boolean; message?: string; data?: T };
-  if (!res.ok || json.result === false) {
-    throw new Error(`cj ${path} failed: HTTP ${res.status} ${json.message ?? ""}`);
+  const json = (await res.json()) as CjEnvelope<T>;
+  return parseCjEnvelope(json, path, res.status);
+}
+
+async function cjGet<T>(
+  path: string,
+  params: Record<string, string | number | undefined>,
+  token?: string,
+): Promise<T> {
+  const accessToken = token ?? (await getAccessToken());
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined) continue;
+    search.set(key, String(value));
   }
-  return json.data as T;
+  const qs = search.toString();
+  const res = await fetch(`${CJ_BASE}${path}${qs ? `?${qs}` : ""}`, {
+    method: "GET",
+    headers: {
+      "CJ-Access-Token": accessToken,
+    },
+    signal: AbortSignal.timeout(10_000),
+    cache: "no-store",
+  });
+  const json = (await res.json()) as CjEnvelope<T>;
+  return parseCjEnvelope(json, path, res.status);
 }
 
 export interface CjOrderLine {
@@ -92,12 +128,22 @@ export interface CjProductQuery {
   pageNum?: number;
   pageSize?: number;
   productNameEn?: string;
+  keyWord?: string;
   categoryId?: string;
 }
 
-/** Query the CJ catalog. Thin pass-through of /product/list. */
+/** Query the CJ catalog via GET /product/listV2. */
 export async function queryProducts(q: CjProductQuery, token?: string): Promise<unknown> {
-  return cjFetch<unknown>("/product/list", q, token);
+  return cjGet<unknown>(
+    "/product/listV2",
+    {
+      page: q.pageNum,
+      size: q.pageSize,
+      keyWord: q.keyWord ?? q.productNameEn,
+      categoryId: q.categoryId,
+    },
+    token,
+  );
 }
 
 export interface ParsedTracking {
