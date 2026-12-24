@@ -1,7 +1,12 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "../Icons";
+
+const subscribeToMount = () => () => {};
+const isMounted = () => true;
+const isServer = () => false;
 
 // Right-hand side panel. void/70 backdrop blur, slides in from the right.
 // Used for detail inspection (e.g. a product, an order, an audit entry).
@@ -20,6 +25,7 @@ export function Drawer({
   children: ReactNode;
   footer?: ReactNode;
 }) {
+  const mounted = useSyncExternalStore(subscribeToMount, isMounted, isServer);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -27,9 +33,9 @@ export function Drawer({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open || !mounted) return null;
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[60] flex justify-end">
       <button
         aria-label="Close panel"
@@ -49,6 +55,7 @@ export function Drawer({
           </div>
           <button
             onClick={onClose}
+            aria-label="Close panel"
             className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-line text-ink-dim transition hover:border-line/0 hover:bg-white/5 hover:text-ink"
           >
             <Icon.close size={16} />
@@ -57,6 +64,7 @@ export function Drawer({
         <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
         {footer && <footer className="border-t border-line-soft px-6 py-4">{footer}</footer>}
       </aside>
-    </div>
+    </div>,
+    document.body,
   );
 }
